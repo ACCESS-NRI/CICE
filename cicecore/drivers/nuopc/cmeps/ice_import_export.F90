@@ -1355,6 +1355,8 @@ contains
        end do
     end if
 
+    call ice_export_access(exportState, ailohi, rc)
+
   end subroutine ice_export
 
   !===============================================================================
