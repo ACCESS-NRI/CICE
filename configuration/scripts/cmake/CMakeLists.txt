@@ -92,6 +92,7 @@ if (CICE_ACCESS3)
   add_compile_definitions(
     CESMCOUPLED
     NO_SNICARHC
+    CICE_ACCESS3
   )
 endif()
 
