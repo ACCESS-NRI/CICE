@@ -6,6 +6,7 @@ module ice_import_export
   use ice_kinds_mod      , only : int_kind, dbl_kind, char_len, char_len_long, log_kind
   use ice_constants      , only : c0, c1, spval_dbl, radius
   use ice_constants      , only : field_loc_center, field_type_scalar, field_type_vector
+  use ice_constants      , only : field_loc_NEcorner, field_loc_Eface, field_loc_Nface
   use ice_blocks         , only : block, get_block, nx_block, ny_block
   use ice_domain         , only : nblocks, blocks_ice, halo_info, distrb_info
   use ice_domain_size    , only : nx_global, ny_global, block_size_x, block_size_y, max_blocks, ncat
@@ -24,10 +25,11 @@ module ice_import_export
   use ice_flux           , only : fsnow, uocn, vocn, sst, ss_tltx, ss_tlty, frzmlt
   use ice_flux           , only : send_i2x_per_cat
   use ice_flux           , only : sss, Tf, wind, fsw
-  use ice_arrays_column  , only : floe_rad_c, wave_spectrum
+  use ice_arrays_column  , only : floe_rad_c, wave_spectrum, Cdn_ocn
   use ice_state          , only : vice, vsno, aice, aicen_init, trcr, trcrn
+  use ice_state          , only : uvel, vvel, uvelE, vvelN
   use ice_grid           , only : tlon, tlat, tarea, tmask, anglet, hm
-  use ice_grid           , only : grid_format
+  use ice_grid           , only : grid_format, grid_ice, grid_average_X2Y
   use ice_mesh_mod       , only : ocn_gridcell_frac
   use ice_boundary       , only : ice_HaloUpdate
   use ice_fileunits      , only : nu_diag, flush_fileunit
@@ -226,6 +228,11 @@ contains
     call fldlist_add(fldsFrIce_num, fldsFrIce, 'Si_avsdf' )
     call fldlist_add(fldsFrIce_num, fldsFrIce, 'Si_anidr' )
     call fldlist_add(fldsFrIce_num, fldsFrIce, 'Si_anidf' )
+    ! ice-ocean drag coefficient and ice velocity, only connected if the
+    ! mediator computes the ice-ocean stress (compute_iostress)
+    call fldlist_add(fldsFrIce_num, fldsFrIce, 'Si_cdn_ocn' )
+    call fldlist_add(fldsFrIce_num, fldsFrIce, 'Si_u' )
+    call fldlist_add(fldsFrIce_num, fldsFrIce, 'Si_v' )
 
     ! the following are advertised but might not be connected if they are not present
     ! in the cmeps esmFldsExchange_xxx_mod.F90 that is model specific
@@ -888,11 +895,16 @@ contains
     integer                 :: ilo, ihi, jlo, jhi                   ! beginning and end of physical domain
     real    (kind=dbl_kind) :: workx, worky                         ! tmps for converting grid
     logical                 :: flag
+    logical                 :: export_uice                          ! ice velocity exported (Si_u/Si_v connected)
     real    (kind=dbl_kind) :: Tsrf  (nx_block,ny_block,max_blocks) ! surface temperature
     real    (kind=dbl_kind) :: tauxa (nx_block,ny_block,max_blocks) ! atmo/ice stress
     real    (kind=dbl_kind) :: tauya (nx_block,ny_block,max_blocks) ! atm/ice stress
     real    (kind=dbl_kind) :: tauxo (nx_block,ny_block,max_blocks) ! ice/ocean stress
     real    (kind=dbl_kind) :: tauyo (nx_block,ny_block,max_blocks) ! ice/ocean stress
+    real    (kind=dbl_kind) :: uiceT (nx_block,ny_block,max_blocks) ! ice velocity on T grid, zonal
+    real    (kind=dbl_kind) :: viceT (nx_block,ny_block,max_blocks) ! ice velocity on T grid, meridional
+    real    (kind=dbl_kind) :: work1 (nx_block,ny_block,max_blocks) ! ice velocity on U/E grid, with halo
+    real    (kind=dbl_kind) :: work2 (nx_block,ny_block,max_blocks) ! ice velocity on N grid, with halo
     real    (kind=dbl_kind) :: ailohi(nx_block,ny_block,max_blocks) ! fractional ice area
     real    (kind=dbl_kind) :: floediam(nx_block,ny_block,max_blocks)
     real    (kind=dbl_kind) :: floethick(nx_block,ny_block,max_blocks) ! ice thickness
@@ -934,6 +946,33 @@ contains
     tauyo(:,:,:) = c0
     floediam(:,:,:) = c0
     floethick(:,:,:) = c0
+    uiceT(:,:,:) = c0
+    viceT(:,:,:) = c0
+
+    ! ice velocity on T grid (only needed if exported for ice-ocean stress in the mediator)
+    ! averaged from the grid(s) the velocity components are solved on
+    export_uice = State_FldChk(exportState, 'Si_u') .or. State_FldChk(exportState, 'Si_v')
+    if (export_uice) then
+       if (grid_ice == 'B') then
+          work1(:,:,:) = uvel(:,:,:)
+          call ice_HaloUpdate(work1, halo_info, field_loc_NEcorner, field_type_vector)
+          call grid_average_X2Y('S', work1, 'U', uiceT, 'T')
+          work1(:,:,:) = vvel(:,:,:)
+          call ice_HaloUpdate(work1, halo_info, field_loc_NEcorner, field_type_vector)
+          call grid_average_X2Y('S', work1, 'U', viceT, 'T')
+       elseif (grid_ice == 'C') then
+          ! u on E faces, v on N faces
+          work1(:,:,:) = uvelE(:,:,:)
+          call ice_HaloUpdate(work1, halo_info, field_loc_Eface, field_type_vector)
+          call grid_average_X2Y('S', work1, 'E', uiceT, 'T')
+          work2(:,:,:) = vvelN(:,:,:)
+          call ice_HaloUpdate(work2, halo_info, field_loc_Nface, field_type_vector)
+          call grid_average_X2Y('S', work2, 'N', viceT, 'T')
+       else
+          call abort_ice(error_message=subname//' Si_u/Si_v export not supported for grid_ice='//trim(grid_ice), &
+               file=u_FILE_u, line=__LINE__)
+       end if
+    end if
 
     !$OMP PARALLEL DO PRIVATE(iblk,i,j,k,workx,worky, this_block, ilo, ihi, jlo, jhi)
     do iblk = 1, nblocks
@@ -988,6 +1027,14 @@ contains
              worky = -strocnyT_iavg(i,j,iblk)                       ! N/m^2
              tauxo(i,j,iblk) = workx*cos(ANGLET(i,j,iblk)) - worky*sin(ANGLET(i,j,iblk))
              tauyo(i,j,iblk) = worky*cos(ANGLET(i,j,iblk)) + workx*sin(ANGLET(i,j,iblk))
+
+             if (export_uice) then
+                ! ice velocity (on T-grid: convert to lat-lon)
+                workx = uiceT(i,j,iblk)                             ! m/s
+                worky = viceT(i,j,iblk)                             ! m/s
+                uiceT(i,j,iblk) = workx*cos(ANGLET(i,j,iblk)) - worky*sin(ANGLET(i,j,iblk))
+                viceT(i,j,iblk) = worky*cos(ANGLET(i,j,iblk)) + workx*sin(ANGLET(i,j,iblk))
+             end if
           enddo
        enddo
     enddo
@@ -1259,6 +1306,19 @@ contains
     call state_setexport(exportState, 'Fioi_tauy' , input=tauyo, lmask=tmask, ifrac=ailohi, &
          areacor=mod2med_areacor, rc=rc)
     if (ChkErr(rc,__LINE__,u_FILE_u)) return
+
+    ! ice-ocean drag coefficient and ice velocity, for ice-ocean stress computed in mediator
+    ! (state quantities, not fluxes, so no area correction)
+    if (State_FldChk(exportState, 'Si_cdn_ocn')) then
+       call state_setexport(exportState, 'Si_cdn_ocn', input=Cdn_ocn, lmask=tmask, ifrac=ailohi, rc=rc)
+       if (ChkErr(rc,__LINE__,u_FILE_u)) return
+    end if
+    if (export_uice) then
+       call state_setexport(exportState, 'Si_u', input=uiceT, lmask=tmask, ifrac=ailohi, rc=rc)
+       if (ChkErr(rc,__LINE__,u_FILE_u)) return
+       call state_setexport(exportState, 'Si_v', input=viceT, lmask=tmask, ifrac=ailohi, rc=rc)
+       if (ChkErr(rc,__LINE__,u_FILE_u)) return
+    end if
 
     ! ------
     ! optional aerosol fluxes to ocean
