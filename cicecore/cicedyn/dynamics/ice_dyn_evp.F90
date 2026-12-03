@@ -46,6 +46,7 @@
           dyn_prep1, dyn_prep2, dyn_finish, &
           ndte, yield_curve, ecci, denom1, arlx1i, fcor_blk, fcorE_blk, fcorN_blk, &
           uvel_init, vvel_init, uvelE_init, vvelE_init, uvelN_init, vvelN_init, &
+          strocn_avg, strocnxE_acc, strocnyN_acc, &
           seabed_stress_factor_LKD, seabed_stress_factor_prob, seabed_stress_method, &
           seabed_stress, Ktens, revp
       use ice_fileunits, only: nu_diag
@@ -965,6 +966,10 @@
 
       elseif (grid_ice == "C") then
 
+         ! reset subcycle sums of the ice-ocean stress applied to the ice
+         strocnxE_acc(:,:,:) = c0
+         strocnyN_acc(:,:,:) = c0
+
          if (evp_recompute) then
 
             call evp_subcycle_C_recompute (icellT, indxTi, indxTj, &
@@ -1087,7 +1092,7 @@
                               strintxE  (:,:,iblk), taubxE    (:,:,iblk), &
                               uvelE_init(:,:,iblk),                       &
                               uvelE     (:,:,iblk), vvelE     (:,:,iblk), &
-                                 TbE       (:,:,iblk))
+                              TbE       (:,:,iblk), strocnxE_acc(:,:,iblk))
 
                 call stepv_C (nx_block,             ny_block,             & ! v, N point
                               icellN        (iblk), Cdn_ocnN  (:,:,iblk), &
@@ -1099,7 +1104,7 @@
                               strintyN  (:,:,iblk), taubyN    (:,:,iblk), &
                               vvelN_init(:,:,iblk),                       &
                               uvelN     (:,:,iblk), vvelN     (:,:,iblk), &
-                              TbN       (:,:,iblk))
+                              TbN       (:,:,iblk), strocnyN_acc(:,:,iblk))
             enddo
             !$OMP END PARALLEL DO
 
@@ -1467,6 +1472,14 @@
          enddo
          !$OMP END PARALLEL DO
 
+         if (strocn_avg .and. grid_ice == 'C') then
+            ! coupling stress = mean over subcycles of the stress applied to the ice,
+            ! instead of the stress recomputed from the final iterate
+            ! (strocnxE and strocnyN are the components used for coupling on the C grid)
+            strocnxE(:,:,:) = strocnxE_acc(:,:,:) / real(ndte,kind=dbl_kind)
+            strocnyN(:,:,:) = strocnyN_acc(:,:,:) / real(ndte,kind=dbl_kind)
+         endif
+
       endif
 
       if (grid_ice == 'CD' .or. grid_ice == 'C') then
@@ -1771,7 +1784,7 @@
                            strintxE  (:,:,iblk), taubxE    (:,:,iblk), &
                            uvelE_init(:,:,iblk),                       &
                            uvelE     (:,:,iblk), vvelE     (:,:,iblk), &
-                           TbE       (:,:,iblk))
+                           TbE       (:,:,iblk), strocnxE_acc(:,:,iblk))
 
              call stepv_C (nx_block,             ny_block,             & ! v, N point
                            icellN        (iblk), Cdn_ocnN  (:,:,iblk), &
@@ -1783,7 +1796,7 @@
                            strintyN  (:,:,iblk), taubyN    (:,:,iblk), &
                            vvelN_init(:,:,iblk),                       &
                            uvelN     (:,:,iblk), vvelN     (:,:,iblk), &
-                           TbN       (:,:,iblk))
+                           TbN       (:,:,iblk), strocnyN_acc(:,:,iblk))
          enddo
          !$OMP END PARALLEL DO
 

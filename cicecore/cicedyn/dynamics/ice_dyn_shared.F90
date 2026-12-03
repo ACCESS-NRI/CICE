@@ -46,6 +46,8 @@
 
       logical (kind=log_kind), public :: &
          revised_evp, & ! if true, use revised evp procedure
+         strocn_avg , & ! if true, ice-ocean stress for coupling is the mean over
+                        ! EVP subcycles of the stress applied to the ice (C grid only)
          free_drift_approx ! if true, set internal stress to 0 for small areas
 
       character (len=char_len), public :: &
@@ -114,6 +116,10 @@
       real (kind=dbl_kind), dimension (:,:,:), allocatable, public :: &
          uvelE_init      , & ! x-component of velocity (m/s), beginning of timestep
          vvelE_init          ! y-component of velocity (m/s), beginning of timestep
+
+      real (kind=dbl_kind), dimension (:,:,:), allocatable, public :: &
+         strocnxE_acc    , & ! sum over subcycles of ice-ocean stress applied to ice, x at E (N/m^2)
+         strocnyN_acc        ! sum over subcycles of ice-ocean stress applied to ice, y at N (N/m^2)
 
       logical (kind=log_kind), dimension (:,:,:), allocatable, public :: &
          iceTmask, &   ! ice extent mask (T-cell)
@@ -249,6 +255,8 @@
             iceNmask   (nx_block,ny_block,max_blocks), & ! U mask for dynamics
             fcorE_blk  (nx_block,ny_block,max_blocks), & ! Coriolis
             fcorN_blk  (nx_block,ny_block,max_blocks), &   ! Coriolis
+            strocnxE_acc(nx_block,ny_block,max_blocks), & ! subcycle-summed ice-ocean stress
+            strocnyN_acc(nx_block,ny_block,max_blocks), & ! subcycle-summed ice-ocean stress
             stat=ierr)
          if (ierr/=0) call abort_ice(subname//': Out of memory')
          uvelE_init  = c0
@@ -259,6 +267,8 @@
          iceNmask    = .false.
          fcorE_blk   = c0
          fcorN_blk   = c0
+         strocnxE_acc = c0
+         strocnyN_acc = c0
       endif
 
       end subroutine alloc_dyn_shared
@@ -1098,7 +1108,7 @@
                           strintx,    taubx,    &
                           uvel_init,            &
                           uvel,       vvel,     &
-                          Tb)
+                          Tb,         strocn_acc)
 
       integer (kind=int_kind), intent(in) :: &
          nx_block, ny_block, & ! block dimensions
@@ -1124,7 +1134,8 @@
 
       real (kind=dbl_kind), dimension (nx_block,ny_block), intent(inout) :: &
          uvel    , & ! x-component of velocity (m/s)
-         taubx       ! seabed stress, x-direction (N/m^2)
+         taubx   , & ! seabed stress, x-direction (N/m^2)
+         strocn_acc  ! ice-ocean stress applied to ice, x, summed over subcycles (N/m^2)
 
       ! local variables
 
@@ -1176,6 +1187,11 @@
 
          uvel(i,j) = (ccb*vold + cc1) / cca ! m/s
 
+         ! ice-ocean stress as applied to the ice in this subcycle
+         ! (lagged vrel, implicit uvel, lagged vvel in the turning term)
+         strocn_acc(i,j) = strocn_acc(i,j) + taux - vrel*cosw*uvel(i,j) &
+                         + sign(c1,fm(i,j))*vrel*sinw*vold
+
          ! calculate seabed stress component for outputs
          ! only needed on last iteration.
          taubx(i,j) = -uvel(i,j)*Cb
@@ -1197,7 +1213,7 @@
                           strinty,    tauby,    &
                           vvel_init,            &
                           uvel,       vvel,     &
-                          Tb)
+                          Tb,         strocn_acc)
 
       integer (kind=int_kind), intent(in) :: &
          nx_block, ny_block, & ! block dimensions
@@ -1223,7 +1239,8 @@
 
       real (kind=dbl_kind), dimension (nx_block,ny_block), intent(inout) :: &
          vvel    , & ! y-component of velocity (m/s)
-         tauby       ! seabed stress, y-direction (N/m^2)
+         tauby   , & ! seabed stress, y-direction (N/m^2)
+         strocn_acc  ! ice-ocean stress applied to ice, y, summed over subcycles (N/m^2)
 
       ! local variables
 
@@ -1274,6 +1291,11 @@
              + massdti(i,j)*(brlx*vold + revp*vvel_init(i,j))
 
          vvel(i,j) = (-ccb*uold + cc2) / cca
+
+         ! ice-ocean stress as applied to the ice in this subcycle
+         ! (lagged vrel, implicit vvel, lagged uvel in the turning term)
+         strocn_acc(i,j) = strocn_acc(i,j) + tauy - vrel*cosw*vvel(i,j) &
+                         - sign(c1,fm(i,j))*vrel*sinw*uold
 
          ! calculate seabed stress component for outputs
          ! only needed on last iteration.

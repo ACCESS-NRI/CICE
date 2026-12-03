@@ -116,7 +116,7 @@
           dxrect, dyrect, dxscale, dyscale, scale_dxdy, &
           lonrefrect, latrefrect, save_ghte_ghtn
       use ice_dyn_shared, only: &
-          ndte, kdyn, revised_evp, yield_curve, &
+          ndte, kdyn, revised_evp, yield_curve, strocn_avg, &
           evp_algorithm, visc_method,           &
           cgrid_evp_halo,                       &
           free_drift_approx,                    &
@@ -255,6 +255,7 @@
         advection,      coriolis,       kridge,         ktransport,     &
         kstrength,      krdg_partic,    krdg_redist,    mu_rdg,         &
         e_yieldcurve,   e_plasticpot,   visc_method,    cgrid_evp_halo, &
+        strocn_avg,                                                     &
         maxits_nonlin,  precond,        dim_fgmres,                     &
         dim_pgmres,     maxits_fgmres,  maxits_pgmres,  monitor_nonlin, &
         monitor_fgmres, monitor_pgmres, reltol_nonlin,  reltol_fgmres,  &
@@ -425,6 +426,7 @@
       brlx   = 300.0_dbl_kind ! revised_evp values. Otherwise overwritten in ice_dyn_shared
       arlx   = 300.0_dbl_kind ! revised_evp values. Otherwise overwritten in ice_dyn_shared
       revised_evp = .false.   ! if true, use revised procedure for evp dynamics
+      strocn_avg  = .false.   ! if true, coupling ice-ocean stress is the EVP subcycle mean
       yield_curve = 'ellipse' ! yield curve
       kstrength = 1           ! 1 = Rothrock 75 strength, 0 = Hibler 79
       Pstar = 2.75e4_dbl_kind ! constant in Hibler strength formula (kstrength = 0)
@@ -1068,6 +1070,7 @@
       call broadcast_scalar(brlx,                 master_task)
       call broadcast_scalar(arlx,                 master_task)
       call broadcast_scalar(revised_evp,          master_task)
+      call broadcast_scalar(strocn_avg,           master_task)
       call broadcast_scalar(yield_curve,          master_task)
       call broadcast_scalar(kstrength,            master_task)
       call broadcast_scalar(Pstar,                master_task)
@@ -1480,6 +1483,13 @@
             write(nu_diag,*) subname//' WARNING:   revised_evp is ignored'
          endif
          revised_evp = .false.
+      endif
+
+      if (strocn_avg .and. (kdyn /= 1 .or. revised_evp .or. grid_ice /= 'C')) then
+         if (my_task == master_task) then
+            write(nu_diag,*) subname//' ERROR: strocn_avg = T requires kdyn=1, revised_evp=F and grid_ice=C'
+         endif
+         abort_list = trim(abort_list)//":72"
       endif
 
       if ((kdyn == 2 .or. kdyn == 3) .and. free_drift_approx) then
@@ -2214,6 +2224,12 @@
                   tmpstr2 = ' : revised EVP formulation not used'
                endif
                write(nu_diag,1010) ' revised_evp      = ', revised_evp,trim(tmpstr2)
+               if (strocn_avg) then
+                  tmpstr2 = ' : coupling ice-ocean stress is the mean over EVP subcycles'
+               else
+                  tmpstr2 = ' : coupling ice-ocean stress from the final EVP iterate'
+               endif
+               write(nu_diag,1010) ' strocn_avg       = ', strocn_avg,trim(tmpstr2)
 
                if (evp_algorithm == 'standard_2d') then
                   tmpstr2 = ' : standard 2d EVP solver'

@@ -593,6 +593,7 @@ dynamics_nml
    "", "``probabilistic``", "probability of contact method :cite:`Dupont22`", ""
    "``ssh_stress``", "``coupled``", "computed from coupled sea surface height gradient", "``geostrophic``"
    "", "``geostropic``", "computed from ocean velocity", ""
+   "``strocn_avg``", "logical", "coupling ice-ocean stress is the mean over EVP subcycles of the stress applied to the ice (C grid, classic EVP only)", "``.false.``"
    "``threshold_hw``", "real", "Max water depth for grounding (see :cite:`Amundrud04`)", "30."
    "``use_mean_vrel``", "logical", "Use mean of two previous iterations for vrel in VP", "``.true.``"
    "``visc_method``", "``avg_strength``", "average strength for viscosities on U grid", "``avg_zeta``"
