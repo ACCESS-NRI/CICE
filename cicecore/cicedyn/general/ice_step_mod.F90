@@ -727,6 +727,8 @@
                       aicen       = aicen      (i,j,:,iblk), &
                       vicen       = vicen      (i,j,:,iblk), &
                       vsnon       = vsnon      (i,j,:,iblk), &
+                      vice        = vice       (i,j,  iblk), &
+                      vsno        = vsno       (i,j,  iblk), &
                       aicen_init  = aicen_init (i,j,:,iblk), &
                       vicen_init  = vicen_init (i,j,:,iblk), &
                       trcrn       = trcrn      (i,j,:,:,iblk), &
@@ -1195,6 +1197,8 @@
                          aicen     = aicen    (i,j,:,iblk), &
                          vicen     = vicen    (i,j,:,iblk), &
                          vsnon     = vsnon    (i,j,:,iblk), &
+                         vice      = vice     (i,j,  iblk), &
+                         vsno      = vsno     (i,j,  iblk), &
                          aice0     = aice0    (i,j,  iblk), &
                          dardg1dt  = dardg1dt (i,j,  iblk), &
                          dardg2dt  = dardg2dt (i,j,  iblk), &
