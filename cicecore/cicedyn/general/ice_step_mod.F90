@@ -660,7 +660,7 @@
           fiso_ocn, HDO_ocn, H2_16O_ocn, H2_18O_ocn
       use ice_grid, only: tmask, opmask
       use ice_state, only: aice, aicen, aice0, trcr_depend, &
-          aicen_init, vicen_init, trcrn, vicen, vsnon, &
+          aicen_init, vicen_init, trcrn, vicen, vsnon, vice, vsno, &
           trcr_base, n_trcr_strata, nt_strata
 
       real (kind=dbl_kind), intent(in) :: &
@@ -1132,7 +1132,7 @@
           dvirdgndt, araftn, vraftn, fsalt, Tf
       use ice_flux_bgc, only: flux_bio, faero_ocn, fiso_ocn
       use ice_grid, only: tmask
-      use ice_state, only: trcrn, vsnon, aicen, vicen, &
+      use ice_state, only: trcrn, vsnon, aicen, vicen, vice, vsno, &
           aice, aice0, trcr_depend, n_trcr_strata, &
           trcr_base, nt_strata
       use ice_timers, only: ice_timer_start, ice_timer_stop, timer_column, &
