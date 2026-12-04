@@ -756,6 +756,7 @@
                   call cleanup_itd(dt,    hin_max,             &
                        aicen(i,j,:,iblk), trcrn(i,j,:,:,iblk), &
                        vicen(i,j,:,iblk), vsnon(i,j,:,  iblk), &
+                       vice(i,j,iblk),    vsno(i,j,     iblk), &
                        aice0(i,j,  iblk),  aice(i,j,    iblk), &
                        tr_aero,           tr_pond_topo,        &
                        first_ice(i,j,:,iblk),                  &
