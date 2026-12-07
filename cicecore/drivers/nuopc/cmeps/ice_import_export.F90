@@ -897,6 +897,7 @@ contains
     real    (kind=dbl_kind) :: floediam(nx_block,ny_block,max_blocks)
     real    (kind=dbl_kind) :: floethick(nx_block,ny_block,max_blocks) ! ice thickness
     logical (kind=log_kind) :: tr_fsd
+    real    (kind=dbl_kind) :: floediam_param   ! icepack floediam: lateral-melt floe diameter (m)
     integer (kind=int_kind) :: nt_fsd
     real    (kind=dbl_kind) :: Tffresh, stefan_boltzmann
     real    (kind=dbl_kind), allocatable :: tempfld(:,:,:)
@@ -909,6 +910,7 @@ contains
 
     call icepack_query_parameters(Tffresh_out=Tffresh)
     call icepack_query_parameters(stefan_boltzmann_out=stefan_boltzmann)
+    call icepack_query_parameters(floediam_out=floediam_param)
     !    call icepack_query_parameters(tfrz_option_out=tfrz_option, &
     !       modal_aero_out=modal_aero, z_tracers_out=z_tracers, skl_bgc_out=skl_bgc, &
     !       Tffresh_out=Tffresh)
@@ -972,8 +974,9 @@ contains
                    if (worky > c0) workx = c2*workx / worky
                    floediam(i,j,iblk) = MAX(c2*floe_rad_c(1),workx)
                 else ! with FSD off
-                   ! floe diameter (m)
-                   floediam(i,j,iblk) = 50.0_dbl_kind
+                   ! floe diameter (m): the same constant diameter Icepack
+                   ! uses for lateral melt when tr_fsd = .false.
+                   floediam(i,j,iblk) = floediam_param
                 endif
              endif
 
