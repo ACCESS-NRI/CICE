@@ -155,7 +155,7 @@
         mu_rdg, hs0, dpscale, rfracmin, rfracmax, pndaspect, apnd_sl, hs1, hp1, &
         a_rapid_mode, Rac_rapid_mode, aspect_rapid_mode, dSdt_slow_mode, &
         phi_c_slow_mode, phi_i_mushy, kalg, atmiter_conv, Pstar, Cstar, &
-        sw_frac, sw_dtemp, floediam, c_weld, weld_conc_exponent, &
+        sw_frac, sw_dtemp, floediam, floediam_export, c_weld, weld_conc_exponent, &
         wavefrac_min_sig_ht, &
         critical_strain, critical_probability, mean_ln_slope, var_ln_const, &
         hfrazilmin, iceruf, iceruf_ocn, &
@@ -297,6 +297,7 @@
         oceanmixed_ice, restore_ice,     restore_ocn,   trestore,       &
         precip_units,   default_season,                                 &
         wave_spec_type, nfreq,           wave_height_type,              &
+        floediam_export,                                                &
         atm_data_type,  ocn_data_type,   bgc_data_type, fe_data_type,   &
         ice_data_type,  ice_data_conc,   ice_data_dist,                 &
         fyear_init,     ycycle,          wave_spec_file,restart_coszen, &
@@ -571,6 +572,11 @@
       oceanmixed_ice  = .false.   ! if true, use internal ocean mixed layer
       wave_height_type= 'internal'! type of wave height forcing
       wave_spec_type  = 'none'    ! type of wave spectrum forcing
+      floediam_export = -c1       ! <= 0: export the prognostic FSD-derived floe
+                                  ! diameter to the wave model (default). > 0: hold
+                                  ! the exported diameter fixed at this value (m)
+                                  ! while the FSD still evolves and drives all
+                                  ! ice-side processes.
       nfreq           = 25        ! number of wave frequencies
       wave_spec_file  = ' '       ! wave forcing file name
       ocn_data_format = 'bin'     ! file format ('bin'=binary or 'nc'=netcdf)
@@ -1207,6 +1213,7 @@
       call broadcast_scalar(oceanmixed_ice,       master_task)
       call broadcast_scalar(wave_height_type,     master_task)
       call broadcast_scalar(wave_spec_type,       master_task)
+      call broadcast_scalar(floediam_export,      master_task)
       call broadcast_scalar(wave_spec_file,       master_task)
       call broadcast_scalar(nfreq,                master_task)
       call broadcast_scalar(congel_freeze,        master_task)
@@ -1739,6 +1746,13 @@
       if (weld_conc_exponent < c0) then
          if (my_task == master_task) write(nu_diag,*) subname//' ERROR: weld_conc_exponent must be non-negative'
          abort_list = trim(abort_list)//':70'
+      endif
+
+      if (floediam_export > c0 .and. .not. tr_fsd) then
+         if (my_task == master_task) write(nu_diag,*) subname//&
+            ' ERROR: floediam_export > 0 requires tr_fsd = .true.; with the FSD off there'//&
+            ' is no prognostic exported diameter to override'
+         abort_list = trim(abort_list)//':72'
       endif
 
       if (c_weld < c0) then
@@ -2509,6 +2523,13 @@
          write(nu_diag,*) ' Floe size distribution and waves'
          write(nu_diag,*) '---------------------------------'
          write(nu_diag,1002) ' floediam         = ', floediam, ' : constant floe diameter'
+         if (floediam_export > c0) then
+            write(nu_diag,1002) ' floediam_export  = ', floediam_export, &
+               ' : exported floe diameter HELD FIXED (prognostic FSD still active)'
+         else
+            write(nu_diag,1030) ' floediam_export  = ', 'prognostic', &
+               ' : exported floe diameter follows the FSD'
+         endif
          write(nu_diag,1002) ' c_weld           = ', c_weld, ' : floe welding proportionality constant'
          write(nu_diag,1002) ' weld_conc_exponent= ', weld_conc_exponent, ' : exponent of aice in welding rate'
          write(nu_diag,1003) ' wavefrac_min_sig_ht= ', wavefrac_min_sig_ht, ' : minimum fracture wave height'
@@ -2921,7 +2942,8 @@
          apnd_sl_in=apnd_sl, itd_area_min_in=itd_area_min, itd_mass_min_in=itd_mass_min, &
          ktherm_in=ktherm, calc_Tsfc_in=calc_Tsfc, conduct_in=conduct, semi_implicit_Tsfc_in=semi_implicit_Tsfc, &
          a_rapid_mode_in=a_rapid_mode, Rac_rapid_mode_in=Rac_rapid_mode, vapor_flux_correction_in=vapor_flux_correction, &
-         floediam_in=floediam, c_weld_in=c_weld, weld_conc_exponent_in=weld_conc_exponent, &
+         floediam_in=floediam, floediam_export_in=floediam_export, &
+         c_weld_in=c_weld, weld_conc_exponent_in=weld_conc_exponent, &
          wavefrac_min_sig_ht_in=wavefrac_min_sig_ht, &
          critical_strain_in=critical_strain, critical_probability_in=critical_probability, &
          mean_ln_slope_in=mean_ln_slope, var_ln_const_in=var_ln_const, weld_method_in=weld_method, &

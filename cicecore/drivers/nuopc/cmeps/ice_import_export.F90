@@ -40,6 +40,7 @@ module ice_import_export
   use icepack_intfc      , only : icepack_sea_freezing_temperature
   use icepack_intfc      , only : icepack_query_tracer_indices
   use icepack_parameters , only : puny, c2
+  use icepack_parameters , only : floediam_export
   use cice_wrapper_mod   , only : t_startf, t_stopf, t_barrierf
 #ifdef CESMCOUPLED
   use shr_frz_mod        , only : shr_frz_freezetemp
@@ -928,6 +929,7 @@ contains
     real    (kind=dbl_kind) :: floediam(nx_block,ny_block,max_blocks)
     real    (kind=dbl_kind) :: floethick(nx_block,ny_block,max_blocks) ! ice thickness
     logical (kind=log_kind) :: tr_fsd
+    real    (kind=dbl_kind) :: floediam_param   ! icepack floediam: lateral-melt floe diameter (m)
     integer (kind=int_kind) :: nt_fsd
     real    (kind=dbl_kind) :: Tffresh, stefan_boltzmann
     real    (kind=dbl_kind), allocatable :: tempfld(:,:,:)
@@ -942,6 +944,7 @@ contains
 
     call icepack_query_parameters(Tffresh_out=Tffresh)
     call icepack_query_parameters(stefan_boltzmann_out=stefan_boltzmann)
+    call icepack_query_parameters(floediam_out=floediam_param)
     !    call icepack_query_parameters(tfrz_option_out=tfrz_option, &
     !       modal_aero_out=modal_aero, z_tracers_out=z_tracers, skl_bgc_out=skl_bgc, &
     !       Tffresh_out=Tffresh)
@@ -994,19 +997,30 @@ contains
 
                 if (tr_fsd) then
                    ! floe diameter (m)
-                   workx = c0
-                   worky = c0
-                   do n = 1, ncat
-                      do k = 1, nfsd
-                         workx = workx + floe_rad_c(k) * aicen_init(i,j,n,iblk) * trcrn(i,j,nt_fsd+k-1,n,iblk)
-                         worky = worky + aicen_init(i,j,n,iblk) * trcrn(i,j,nt_fsd+k-1,n,iblk)
+                   if (floediam_export > c0) then
+                      ! Hold the diameter handed to the wave model fixed while the
+                      ! prognostic FSD keeps evolving and keeps driving every ice-side
+                      ! process (welding, wave fracture, FSD-dependent lateral melt).
+                      ! This isolates the floe-size feedback ON WAVES and is NOT the
+                      ! same as tr_fsd = .false., which would also change the ice
+                      ! thermodynamics and so confound the contrast.
+                      floediam(i,j,iblk) = floediam_export
+                   else
+                      workx = c0
+                      worky = c0
+                      do n = 1, ncat
+                         do k = 1, nfsd
+                            workx = workx + floe_rad_c(k) * aicen_init(i,j,n,iblk) * trcrn(i,j,nt_fsd+k-1,n,iblk)
+                            worky = worky + aicen_init(i,j,n,iblk) * trcrn(i,j,nt_fsd+k-1,n,iblk)
+                         end do
                       end do
-                   end do
-                   if (worky > c0) workx = c2*workx / worky
-                   floediam(i,j,iblk) = MAX(c2*floe_rad_c(1),workx)
+                      if (worky > c0) workx = c2*workx / worky
+                      floediam(i,j,iblk) = MAX(c2*floe_rad_c(1),workx)
+                   endif
                 else ! with FSD off
-                   ! floe diameter (m)
-                   floediam(i,j,iblk) = 50.0_dbl_kind
+                   ! floe diameter (m): the same constant diameter Icepack
+                   ! uses for lateral melt when tr_fsd = .false.
+                   floediam(i,j,iblk) = floediam_param
                 endif
              endif
 
