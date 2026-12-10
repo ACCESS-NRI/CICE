@@ -5,7 +5,8 @@ module ice_import_export
   use NUOPC_Model
   use ice_kinds_mod      , only : int_kind, dbl_kind, char_len, char_len_long, log_kind
   use ice_constants      , only : c0, c1, spval_dbl, radius
-  use ice_constants      , only : field_loc_center, field_type_scalar, field_type_vector
+  use ice_constants      , only : field_loc_center, field_loc_Eface, field_loc_Nface, &
+                                 field_type_scalar, field_type_vector
   use ice_blocks         , only : block, get_block, nx_block, ny_block
   use ice_domain         , only : nblocks, blocks_ice, halo_info, distrb_info
   use ice_domain_size    , only : nx_global, ny_global, block_size_x, block_size_y, max_blocks, ncat
@@ -27,9 +28,9 @@ module ice_import_export
   use ice_arrays_column  , only : floe_rad_c, wave_spectrum
   use ice_state          , only : vice, vsno, aice, aicen_init, trcr, trcrn
   use ice_grid           , only : tlon, tlat, tarea, tmask, anglet, hm
-  use ice_grid           , only : grid_format
+  use ice_grid           , only : grid_format, grid_ocn
   use ice_mesh_mod       , only : ocn_gridcell_frac
-  use ice_boundary       , only : ice_HaloUpdate
+  use ice_boundary       , only : ice_HaloUpdate, ice_HaloUpdate_multi
   use ice_fileunits      , only : nu_diag, flush_fileunit
   use ice_communicate    , only : my_task, master_task, MPI_COMM_ICE
   use ice_prescribed_mod , only : prescribed_ice
@@ -105,6 +106,8 @@ contains
 
   subroutine ice_advertise_fields(gcomp, importState, exportState, flds_scalar_name, rc)
 
+    use ice_dyn_shared, only : kdyn
+
     ! input/output variables
     type(ESMF_GridComp)            :: gcomp
     type(ESMF_State)               :: importState
@@ -158,12 +161,27 @@ contains
     call fldlist_add(fldsToIce_num, fldsToIce, trim(flds_scalar_name))
 
     ! from ocean
-    call fldlist_add(fldsToIce_num, fldsToIce, 'So_dhdx' )
-    call fldlist_add(fldsToIce_num, fldsToIce, 'So_dhdy' )
+    if (grid_ocn == 'C') then
+       ! EAP and VP still refresh ocean forcing halos at cell centers.
+       if (kdyn > 1) then
+          call abort_ice(subname//' grid_ocn=C requires EVP or disabled ice dynamics', &
+               file=u_FILE_u, line=__LINE__)
+       end if
+       call fldlist_add(fldsToIce_num, fldsToIce, 'So_dhdxc')
+       call fldlist_add(fldsToIce_num, fldsToIce, 'So_dhdyc')
+    else
+       call fldlist_add(fldsToIce_num, fldsToIce, 'So_dhdx' )
+       call fldlist_add(fldsToIce_num, fldsToIce, 'So_dhdy' )
+    end if
     call fldlist_add(fldsToIce_num, fldsToIce, 'So_t'    )
     call fldlist_add(fldsToIce_num, fldsToIce, 'So_s'    )
-    call fldlist_add(fldsToIce_num, fldsToIce, 'So_u'    )
-    call fldlist_add(fldsToIce_num, fldsToIce, 'So_v'    )
+    if (grid_ocn == 'C') then
+       call fldlist_add(fldsToIce_num, fldsToIce, 'So_uc')
+       call fldlist_add(fldsToIce_num, fldsToIce, 'So_vc')
+    else
+       call fldlist_add(fldsToIce_num, fldsToIce, 'So_u'    )
+       call fldlist_add(fldsToIce_num, fldsToIce, 'So_v'    )
+    end if
     call fldlist_add(fldsToIce_num, fldsToIce, 'Fioo_q'  )
 
     ! from atmosphere
@@ -340,6 +358,14 @@ contains
          tag=subname//':CICE_Import',&
          mesh=mesh, rc=rc)
     if (ChkErr(rc,__LINE__,u_FILE_u)) return
+
+    if (grid_ocn == 'C') then
+       if (.not. State_FldChk(importState, 'So_uc') .or. .not. State_FldChk(importState, 'So_vc') .or. &
+           .not. State_FldChk(importState, 'So_dhdxc') .or. .not. State_FldChk(importState, 'So_dhdyc')) then
+          call abort_ice(subname//' grid_ocn=C requires So_uc, So_vc, So_dhdxc and So_dhdyc', &
+               file=u_FILE_u, line=__LINE__)
+       end if
+    end if
 #ifdef CESMCOUPLED
 
     ! allocate area correction factors
@@ -631,49 +657,81 @@ contains
     end if
 
     deallocate(aflds)
-    allocate(aflds(nx_block,ny_block,nfldv,nblocks))
-    aflds = c0
+    if (grid_ocn == 'C') then
+       ! Import grid-aligned ocean fields directly at the faces. Winds stay at T.
+       uocn(:,:,1:nblocks) = c0
+       vocn(:,:,1:nblocks) = c0
+       ss_tltx(:,:,1:nblocks) = c0
+       ss_tlty(:,:,1:nblocks) = c0
+       uatm(:,:,1:nblocks) = c0
+       vatm(:,:,1:nblocks) = c0
 
-    ! Get velocity fields from ocean and atm and slope fields from ocean
+       call state_getimport(importState, 'So_uc', output=uocn, rc=rc)
+       if (ChkErr(rc,__LINE__,u_FILE_u)) return
+       call state_getimport(importState, 'So_dhdxc', output=ss_tltx, rc=rc)
+       if (ChkErr(rc,__LINE__,u_FILE_u)) return
+       call state_getimport(importState, 'So_vc', output=vocn, rc=rc)
+       if (ChkErr(rc,__LINE__,u_FILE_u)) return
+       call state_getimport(importState, 'So_dhdyc', output=ss_tlty, rc=rc)
+       if (ChkErr(rc,__LINE__,u_FILE_u)) return
+       call state_getimport(importState, 'Sa_u', output=uatm, rc=rc)
+       if (ChkErr(rc,__LINE__,u_FILE_u)) return
+       call state_getimport(importState, 'Sa_v', output=vatm, rc=rc)
+       if (ChkErr(rc,__LINE__,u_FILE_u)) return
 
-    call state_getimport(importState, 'So_u', output=aflds, index=1, rc=rc)
-    if (ChkErr(rc,__LINE__,u_FILE_u)) return
-    call state_getimport(importState, 'So_v', output=aflds, index=2, rc=rc)
-    if (ChkErr(rc,__LINE__,u_FILE_u)) return
+       if (.not.prescribed_ice) then
+          call t_startf ('cice_imp_halo')
+          call ice_HaloUpdate_multi(halo_info, &
+               (/field_loc_Eface, field_loc_Eface, field_loc_Nface, field_loc_Nface, field_loc_center, field_loc_center/), &
+               (/field_type_vector, field_type_vector, field_type_vector, &
+                 field_type_vector, field_type_vector, field_type_vector/), &
+               uocn, ss_tltx, vocn, ss_tlty, uatm, vatm)
+          call t_stopf ('cice_imp_halo')
+       end if
+    else
+       allocate(aflds(nx_block,ny_block,nfldv,nblocks))
+       aflds = c0
 
-    call state_getimport(importState, 'Sa_u', output=aflds, index=3, rc=rc)
-    if (ChkErr(rc,__LINE__,u_FILE_u)) return
-    call state_getimport(importState, 'Sa_v', output=aflds, index=4, rc=rc)
-    if (ChkErr(rc,__LINE__,u_FILE_u)) return
+       ! Get velocity fields from ocean and atm and slope fields from ocean
 
-    call state_getimport(importState, 'So_dhdx', output=aflds, index=5, rc=rc)
-    if (ChkErr(rc,__LINE__,u_FILE_u)) return
-    call state_getimport(importState, 'So_dhdy', output=aflds, index=6, rc=rc)
-    if (ChkErr(rc,__LINE__,u_FILE_u)) return
+       call state_getimport(importState, 'So_u', output=aflds, index=1, rc=rc)
+       if (ChkErr(rc,__LINE__,u_FILE_u)) return
+       call state_getimport(importState, 'So_v', output=aflds, index=2, rc=rc)
+       if (ChkErr(rc,__LINE__,u_FILE_u)) return
 
+       call state_getimport(importState, 'Sa_u', output=aflds, index=3, rc=rc)
+       if (ChkErr(rc,__LINE__,u_FILE_u)) return
+       call state_getimport(importState, 'Sa_v', output=aflds, index=4, rc=rc)
+       if (ChkErr(rc,__LINE__,u_FILE_u)) return
 
-    if (.not.prescribed_ice) then
-       call t_startf ('cice_imp_halo')
-       call ice_HaloUpdate(aflds, halo_info, field_loc_center, field_type_vector)
-       call t_stopf ('cice_imp_halo')
-    endif
+       call state_getimport(importState, 'So_dhdx', output=aflds, index=5, rc=rc)
+       if (ChkErr(rc,__LINE__,u_FILE_u)) return
+       call state_getimport(importState, 'So_dhdy', output=aflds, index=6, rc=rc)
+       if (ChkErr(rc,__LINE__,u_FILE_u)) return
 
-    !$OMP PARALLEL DO PRIVATE(iblk,i,j)
-    do iblk = 1, nblocks
-       do j = 1,ny_block
-          do i = 1,nx_block
-             uocn (i,j,iblk)   = aflds(i,j, 1,iblk)
-             vocn (i,j,iblk)   = aflds(i,j, 2,iblk)
-             uatm (i,j,iblk)   = aflds(i,j, 3,iblk)
-             vatm (i,j,iblk)   = aflds(i,j, 4,iblk)
-             ss_tltx(i,j,iblk) = aflds(i,j, 5,iblk)
-             ss_tlty(i,j,iblk) = aflds(i,j, 6,iblk)
-          enddo  !i
-       enddo     !j
-    enddo        !iblk
-    !$OMP END PARALLEL DO
+       if (.not.prescribed_ice) then
+          call t_startf ('cice_imp_halo')
+          call ice_HaloUpdate(aflds, halo_info, field_loc_center, field_type_vector)
+          call t_stopf ('cice_imp_halo')
+       endif
 
-    deallocate(aflds)
+       !$OMP PARALLEL DO PRIVATE(iblk,i,j)
+       do iblk = 1, nblocks
+          do j = 1,ny_block
+             do i = 1,nx_block
+                uocn (i,j,iblk)   = aflds(i,j, 1,iblk)
+                vocn (i,j,iblk)   = aflds(i,j, 2,iblk)
+                uatm (i,j,iblk)   = aflds(i,j, 3,iblk)
+                vatm (i,j,iblk)   = aflds(i,j, 4,iblk)
+                ss_tltx(i,j,iblk) = aflds(i,j, 5,iblk)
+                ss_tlty(i,j,iblk) = aflds(i,j, 6,iblk)
+             enddo  !i
+          enddo     !j
+       enddo        !iblk
+       !$OMP END PARALLEL DO
+
+       deallocate(aflds)
+    end if
 
     !-------------------------------------------------------
     ! Get aerosols from mediator
@@ -783,35 +841,49 @@ contains
 
     call t_startf ('cice_imp_ocn')
 
-    !$OMP PARALLEL DO PRIVATE(iblk,i,j,workx,worky)
-    do iblk = 1, nblocks
+    if (grid_ocn /= 'C') then
+       !$OMP PARALLEL DO PRIVATE(iblk,i,j,workx,worky)
+       do iblk = 1, nblocks
 
-       do j = 1,ny_block
-          do i = 1,nx_block
-             ! ocean
-             workx      = uocn  (i,j,iblk) ! currents, m/s
-             worky      = vocn  (i,j,iblk)
+          do j = 1,ny_block
+             do i = 1,nx_block
+                ! ocean
+                workx      = uocn  (i,j,iblk) ! currents, m/s
+                worky      = vocn  (i,j,iblk)
 
-             uocn(i,j,iblk) = workx*cos(ANGLET(i,j,iblk)) & ! rotate to align with model i,j
-                            + worky*sin(ANGLET(i,j,iblk))
-             vocn(i,j,iblk) = worky*cos(ANGLET(i,j,iblk)) &
-                            - workx*sin(ANGLET(i,j,iblk))
-
-             workx      = ss_tltx  (i,j,iblk)           ! sea sfc tilt, m/m
-             worky      = ss_tlty  (i,j,iblk)
-
-             ss_tltx(i,j,iblk) = workx*cos(ANGLET(i,j,iblk)) & ! rotate to align with model i,j
+                uocn(i,j,iblk) = workx*cos(ANGLET(i,j,iblk)) & ! rotate to align with model i,j
                                + worky*sin(ANGLET(i,j,iblk))
-             ss_tlty(i,j,iblk) = worky*cos(ANGLET(i,j,iblk)) &
+                vocn(i,j,iblk) = worky*cos(ANGLET(i,j,iblk)) &
                                - workx*sin(ANGLET(i,j,iblk))
 
-             sst(i,j,iblk) = sst(i,j,iblk) - Tffresh       ! sea sfc temp (C)
+                workx      = ss_tltx  (i,j,iblk)           ! sea sfc tilt, m/m
+                worky      = ss_tlty  (i,j,iblk)
 
-             sss(i,j,iblk) = max(sss(i,j,iblk),c0)
+                ss_tltx(i,j,iblk) = workx*cos(ANGLET(i,j,iblk)) & ! rotate to align with model i,j
+                                  + worky*sin(ANGLET(i,j,iblk))
+                ss_tlty(i,j,iblk) = worky*cos(ANGLET(i,j,iblk)) &
+                                  - workx*sin(ANGLET(i,j,iblk))
 
+                sst(i,j,iblk) = sst(i,j,iblk) - Tffresh       ! sea sfc temp (C)
+
+                sss(i,j,iblk) = max(sss(i,j,iblk),c0)
+
+             enddo
+          enddo
+       end do
+    else
+       ! Face currents and slopes already use the model grid directions.
+       !$OMP PARALLEL DO PRIVATE(iblk,i,j)
+       do iblk = 1, nblocks
+          do j = 1,ny_block
+             do i = 1,nx_block
+                sst(i,j,iblk) = sst(i,j,iblk) - Tffresh
+                sss(i,j,iblk) = max(sss(i,j,iblk),c0)
+             enddo
           enddo
        enddo
-    end do
+       !$OMP END PARALLEL DO
+    end if
 
 #ifdef CESMCOUPLED
     ! Use shr_frz_mod for this
@@ -832,10 +904,9 @@ contains
 
     call t_stopf ('cice_imp_ocn')
 
-    ! Interpolate ocean dynamics variables from T-cell centers to
-    ! U-cell centers.
-
-    if (.not.prescribed_ice) then
+    ! Refresh center halos after rotating the legacy ocean fields.
+    ! C-grid halos were updated at their face locations during import.
+    if (.not.prescribed_ice .and. grid_ocn /= 'C') then
        call t_startf ('cice_imp_t2u')
        call ice_HaloUpdate(uocn, halo_info, field_loc_center, field_type_vector)
        call ice_HaloUpdate(vocn, halo_info, field_loc_center, field_type_vector)

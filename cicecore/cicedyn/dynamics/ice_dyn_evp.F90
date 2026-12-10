@@ -289,7 +289,7 @@
       subroutine evp (dt)
 
       use ice_arrays_column, only: Cdn_ocn
-      use ice_boundary, only: ice_halo, ice_HaloMask, ice_HaloUpdate, &
+      use ice_boundary, only: ice_halo, ice_HaloMask, ice_HaloUpdate, ice_HaloUpdate_multi, &
           ice_HaloDestroy, ice_HaloUpdate_stress
       use ice_blocks, only: block, get_block, nx_block, ny_block, ns_boundary_type
       use ice_domain, only: nblocks, blocks_ice, halo_info, maskhalo_dyn
@@ -453,11 +453,20 @@
       call stack_fields(tmass, aice_init, cdn_ocn, fld3)
       call ice_HaloUpdate (fld3,             halo_info, &
                            field_loc_center, field_type_scalar)
-      call stack_fields(uocn, vocn, ss_tltx, ss_tlty, fld4)
-      call ice_HaloUpdate (fld4,             halo_info, &
-                           field_loc_center, field_type_vector)
-      call unstack_fields(fld3, tmass, aice_init, cdn_ocn)
-      call unstack_fields(fld4, uocn, vocn, ss_tltx, ss_tlty)
+      if (grid_ocn_dynu == 'E' .and. grid_ocn_dynv == 'N') then
+         ! Keep the forcing halos at their face locations across the tripole fold.
+         call ice_HaloUpdate_multi(halo_info, &
+              (/field_loc_Eface, field_loc_Eface, field_loc_Nface, field_loc_Nface/), &
+              (/field_type_vector, field_type_vector, field_type_vector, field_type_vector/), &
+              uocn, ss_tltx, vocn, ss_tlty)
+         call unstack_fields(fld3, tmass, aice_init, cdn_ocn)
+      else
+         call stack_fields(uocn, vocn, ss_tltx, ss_tlty, fld4)
+         call ice_HaloUpdate (fld4,             halo_info, &
+                              field_loc_center, field_type_vector)
+         call unstack_fields(fld3, tmass, aice_init, cdn_ocn)
+         call unstack_fields(fld4, uocn, vocn, ss_tltx, ss_tlty)
+      endif
 
       call grid_average_X2Y('S', tmass    , 'T'          , umass   , 'U')
       call grid_average_X2Y('S', aice_init, 'T'          , aiU     , 'U')
