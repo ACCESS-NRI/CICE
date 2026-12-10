@@ -96,6 +96,7 @@ module ice_import_export
   type (fld_list_type)     :: fldsFrIce(fldsMax)
 
   logical                  :: flds_wave           ! wave ice coupling
+  logical, private         :: send_i2o_stress_cgrid = .false.
   integer     , parameter  :: io_dbug = 10        ! i/o debug messages
   character(*), parameter  :: u_FILE_u = &
        __FILE__
@@ -107,6 +108,7 @@ contains
   subroutine ice_advertise_fields(gcomp, importState, exportState, flds_scalar_name, rc)
 
     use ice_dyn_shared, only : kdyn
+    use ice_grid, only : grid_ice
 
     ! input/output variables
     type(ESMF_GridComp)            :: gcomp
@@ -116,7 +118,7 @@ contains
     integer          , intent(out) :: rc
 
     ! local variables
-    integer             :: n
+    integer             :: n, ios
     character(char_len) :: stdname
     character(char_len) :: cvalue
     logical             :: isPresent, isSet
@@ -152,6 +154,21 @@ contains
     end if
     if (my_task == master_task) then
        write(nu_diag,*)'flds_wave = ',flds_wave
+    end if
+
+    ! Optional E/N stress fields in the ice-to-ocean coupling direction.
+    send_i2o_stress_cgrid = .false.
+    call NUOPC_CompAttributeGet(gcomp, name='ice_ocn_stress_cgrid', value=cvalue, &
+         isPresent=isPresent, isSet=isSet, rc=rc)
+    if (ChkErr(rc,__LINE__,u_FILE_u)) return
+    if (isPresent .and. isSet) then
+       read(cvalue, *, iostat=ios) send_i2o_stress_cgrid
+       if (ios /= 0) then
+          call abort_ice(subname//' ice_ocn_stress_cgrid must be a logical value', file=u_FILE_u, line=__LINE__)
+       end if
+    end if
+    if (send_i2o_stress_cgrid .and. grid_ice /= 'C' .and. grid_ice /= 'CD') then
+       call abort_ice(subname//' ice_ocn_stress_cgrid requires grid_ice=C or CD', file=u_FILE_u, line=__LINE__)
     end if
 
     !-----------------
@@ -285,6 +302,11 @@ contains
     call fldlist_add(fldsFrIce_num , fldsFrIce, 'Fioi_taux'  )
     call fldlist_add(fldsFrIce_num , fldsFrIce, 'Fioi_tauy'  )
 
+    if (send_i2o_stress_cgrid) then
+       call fldlist_add(fldsFrIce_num, fldsFrIce, 'Fioi_tauxc')
+       call fldlist_add(fldsFrIce_num, fldsFrIce, 'Fioi_tauyc')
+    end if
+
     ! the following are advertised but might not be connected if they are not present
     ! in the cmeps esmFldsExchange_xxx_mod.F90 that is model specific
     call fldlist_add(fldsFrIce_num , fldsFrIce, 'Fioi_bcpho'  )
@@ -348,6 +370,13 @@ contains
          tag=subname//':CICE_Export',&
          mesh=mesh, rc=rc)
     if (ChkErr(rc,__LINE__,u_FILE_u)) return
+
+    if (send_i2o_stress_cgrid) then
+       if (.not. State_FldChk(exportState, 'Fioi_tauxc') .or. .not. State_FldChk(exportState, 'Fioi_tauyc')) then
+          call abort_ice(subname//' ice_ocn_stress_cgrid requires connected Fioi_tauxc and Fioi_tauyc', &
+               file=u_FILE_u, line=__LINE__)
+       end if
+    end if
 
     call fldlist_realize( &
          state=importState, &
@@ -948,6 +977,8 @@ contains
   subroutine ice_export( exportState, rc )
 
     use ice_scam, only : single_column
+    use ice_flux, only : strocnxE, strocnyN
+    use ice_grid, only : emask, nmask
 
     ! input/output variables
     type(ESMF_State), intent(inout) :: exportState
@@ -964,6 +995,7 @@ contains
     real    (kind=dbl_kind) :: tauya (nx_block,ny_block,max_blocks) ! atm/ice stress
     real    (kind=dbl_kind) :: tauxo (nx_block,ny_block,max_blocks) ! ice/ocean stress
     real    (kind=dbl_kind) :: tauyo (nx_block,ny_block,max_blocks) ! ice/ocean stress
+    real(kind=dbl_kind), pointer :: tauxc(:), tauyc(:)               ! E/N export fields
     real    (kind=dbl_kind) :: ailohi(nx_block,ny_block,max_blocks) ! fractional ice area
     real    (kind=dbl_kind) :: floediam(nx_block,ny_block,max_blocks)
     real    (kind=dbl_kind) :: floethick(nx_block,ny_block,max_blocks) ! ice thickness
@@ -1330,6 +1362,27 @@ contains
     call state_setexport(exportState, 'Fioi_tauy' , input=tauyo, lmask=tmask, ifrac=ailohi, &
          areacor=mod2med_areacor, rc=rc)
     if (ChkErr(rc,__LINE__,u_FILE_u)) return
+
+    if (send_i2o_stress_cgrid) then
+       ! Reaction on the ocean (N/m^2), already weighted by face ice fraction.
+       ! Pack both grid-aligned components in the same physical-cell order as state_setexport.
+       call state_getfldptr(exportState, 'Fioi_tauxc', tauxc, rc)
+       if (ChkErr(rc,__LINE__,u_FILE_u)) return
+       call state_getfldptr(exportState, 'Fioi_tauyc', tauyc, rc)
+       if (ChkErr(rc,__LINE__,u_FILE_u)) return
+
+       n = 0
+       do iblk = 1, nblocks
+          this_block = get_block(blocks_ice(iblk), iblk)
+          do j = this_block%jlo, this_block%jhi
+             do i = this_block%ilo, this_block%ihi
+                n = n+1
+                tauxc(n) = merge(-strocnxE(i,j,iblk), c0, emask(i,j,iblk))
+                tauyc(n) = merge(-strocnyN(i,j,iblk), c0, nmask(i,j,iblk))
+             end do
+          end do
+       end do
+    end if
 
     ! ------
     ! optional aerosol fluxes to ocean
