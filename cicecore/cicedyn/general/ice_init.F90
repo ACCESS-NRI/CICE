@@ -650,8 +650,7 @@
 
       floediam          =   300.0_dbl_kind ! min thickness of new frazil ice (m)
       c_weld            = 1.0e-6_dbl_kind ! welding proportionality constant
-      weld_conc_exponent = c1            ! exponent of aice in the welding rate;
-                                         ! 1 = historical, 2 = Roach et al. (2018) eq. 6
+      weld_conc_exponent = c1            ! exponent of aice in the welding rate
       wavefrac_min_sig_ht  = 0.001_dbl_kind ! minimum wave height for wave fracture (m)
       critical_strain      = 4.99e-5_dbl_kind ! critical strain threshold
       critical_probability = 0.37_dbl_kind ! breaking probability threshold
