@@ -5420,7 +5420,8 @@
                                 dwavefreq = dwavefreq)
 
          ! read more realistic data from a file
-         if ((trim(wave_spec_type) == 'constant').OR.(trim(wave_spec_type) == 'random')) then
+         if ((trim(wave_spec_type) == 'constant').OR.(trim(wave_spec_type) == 'random').OR. &
+             (trim(wave_spec_type) == 'lognormal')) then
             if (trim(wave_spec_file(1:4)) == 'unkn') then
                call abort_ice (subname//'ERROR: wave_spec_file '//trim(wave_spec_file), &
                   file=__FILE__, line=__LINE__)

@@ -157,7 +157,7 @@
         phi_c_slow_mode, phi_i_mushy, kalg, atmiter_conv, Pstar, Cstar, &
         sw_frac, sw_dtemp, floediam, floediam_export, c_weld, weld_conc_exponent, &
         wavefrac_min_sig_ht, &
-        critical_strain, critical_probability, mean_ln_slope, var_ln_const, &
+        critical_strain, critical_probability, mean_ln_slope, var_ln_const, wave_frac_timescale, &
         hfrazilmin, iceruf, iceruf_ocn, &
         rsnw_fall, rsnw_tmax, rhosnew, rhosmin, rhosmax, Tliquidus_max, &
         windmin, drhosdwind, snwlvlfac, tscale_pnd_drain, itd_area_min, itd_mass_min
@@ -166,7 +166,7 @@
         kitd, kcatbound, ktransport
 
       character (len=char_len) :: shortwave, albedo_type, conduct, fbot_xfer_type, &
-        tfrz_option, saltflux_option, frzpnd, atmbndy, wave_spec_type, wave_height_type, &
+        tfrz_option, saltflux_option, frzpnd, atmbndy, wave_spec_type, wave_height_type, wave_frac_lognormal, &
         weld_method, snwredist, snw_aging_table, &
         congel_freeze, capping_method, snw_ssp_table
 
@@ -246,7 +246,7 @@
         dSdt_slow_mode, phi_c_slow_mode, phi_i_mushy,                   &
         floediam,       c_weld,         weld_conc_exponent,               &
         wavefrac_min_sig_ht,                                              &
-        critical_strain, critical_probability, mean_ln_slope, var_ln_const, &
+        critical_strain, critical_probability, mean_ln_slope, var_ln_const, wave_frac_timescale, &
         hfrazilmin,     weld_method,    wave_dep_welding, Tliquidus_max,  &
         hi_min,                                                               &
         itd_area_min,   itd_mass_min,    tscale_pnd_drain
@@ -297,6 +297,7 @@
         oceanmixed_ice, restore_ice,     restore_ocn,   trestore,       &
         precip_units,   default_season,                                 &
         wave_spec_type, nfreq,           wave_height_type,              &
+        wave_frac_lognormal,                                            &
         floediam_export,                                                &
         atm_data_type,  ocn_data_type,   bgc_data_type, fe_data_type,   &
         ice_data_type,  ice_data_conc,   ice_data_dist,                 &
@@ -572,6 +573,7 @@
       oceanmixed_ice  = .false.   ! if true, use internal ocean mixed layer
       wave_height_type= 'internal'! type of wave height forcing
       wave_spec_type  = 'none'    ! type of wave spectrum forcing
+      wave_frac_lognormal = 'ht15' ! lognormal daughters: 'ht15', 'ht15_split' or 'wisib'
       floediam_export = -c1       ! <= 0: export the prognostic FSD-derived floe
                                   ! diameter to the wave model (default). > 0: hold
                                   ! the exported diameter fixed at this value (m)
@@ -653,6 +655,7 @@
       weld_conc_exponent = c1            ! exponent of aice in the welding rate
       wavefrac_min_sig_ht  = 0.001_dbl_kind ! minimum wave height for wave fracture (m)
       critical_strain      = 4.99e-5_dbl_kind ! critical strain threshold
+      wave_frac_timescale  = 3600.0_dbl_kind ! seconds per unit of lognormal breakup exposure
       critical_probability = 0.37_dbl_kind ! breaking probability threshold
       mean_ln_slope        = 0.5_dbl_kind ! fitted slope of lognormal mean
       var_ln_const         = 14.020389_dbl_kind ! fitted lognormal variance (m^2)
@@ -1212,6 +1215,8 @@
       call broadcast_scalar(oceanmixed_ice,       master_task)
       call broadcast_scalar(wave_height_type,     master_task)
       call broadcast_scalar(wave_spec_type,       master_task)
+      call broadcast_scalar(wave_frac_lognormal,  master_task)
+      call broadcast_scalar(wave_frac_timescale,  master_task)
       call broadcast_scalar(floediam_export,      master_task)
       call broadcast_scalar(wave_spec_file,       master_task)
       call broadcast_scalar(nfreq,                master_task)
@@ -1985,6 +1990,13 @@
       if (icepack_warnings_aborted()) call abort_ice(error_message=subname//'Icepack Abort1', &
          file=__FILE__, line=__LINE__)
 
+      if (trim(wave_frac_lognormal) /= 'ht15' .and. trim(wave_frac_lognormal) /= 'ht15_split' .and. &
+          trim(wave_frac_lognormal) /= 'wisib') then
+         if (my_task == master_task) write (nu_diag,*) &
+            'ERROR: wave_frac_lognormal must be ht15, ht15_split or wisib: ', trim(wave_frac_lognormal)
+         abort_list = trim(abort_list)//":68"
+      endif
+
       wave_spec = .false.
       if (tr_fsd) then
          if (trim(wave_spec_type) /= 'none') then
@@ -2557,12 +2569,17 @@
                elseif (trim(wave_spec_type) == 'random') then
                   tmpstr2 = ' : wave spectrum data file provided, sea surface height generated using '// &
                             'random number (multiple iterations of wave fracture to convergence)'
-               elseif (trim(wave_spec_type) == 'icdr') then
+               elseif (trim(wave_spec_type) == 'lognormal' .or. trim(wave_spec_type) == 'icdr') then
                   tmpstr2 = ' : wave spectrum data provided, lognormal wave fracture'
                else
                   tmpstr2 = ' : unknown value'
                endif
                write(nu_diag,1030) ' wave_spec_type   = ', trim(wave_spec_type),trim(tmpstr2)
+               if (trim(wave_spec_type) == 'lognormal' .or. trim(wave_spec_type) == 'icdr') then
+                  write(nu_diag,1030) ' wave_frac_lognormal = ', trim(wave_frac_lognormal)
+                  write(nu_diag,1003) ' wave_frac_timescale = ', wave_frac_timescale, &
+                                      ' : seconds per unit of breakup exposure'
+               endif
             endif
             write(nu_diag,1020) ' nfreq            = ', nfreq,' : number of wave spectral forcing frequencies'
             if (trim(wave_height_type) == 'internal') then
@@ -2951,6 +2968,7 @@
          phi_c_slow_mode_in=phi_c_slow_mode, phi_i_mushy_in=phi_i_mushy, conserv_check_in=conserv_check, &
          wave_spec_type_in = wave_spec_type, wave_spec_in=wave_spec, nfreq_in=nfreq, &
          wave_height_type_in = wave_height_type, &
+         wave_frac_lognormal_in = wave_frac_lognormal, wave_frac_timescale_in = wave_frac_timescale, &
          update_ocn_f_in=update_ocn_f, cpl_frazil_in=cpl_frazil, congel_freeze_in=congel_freeze, &
          tfrz_option_in=tfrz_option, kalg_in=kalg, fbot_xfer_type_in=fbot_xfer_type, &
          saltflux_option_in=saltflux_option, ice_ref_salinity_in=ice_ref_salinity, &
