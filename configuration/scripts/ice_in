@@ -154,6 +154,7 @@
     c_weld            = 1.0e-6
     wavefrac_min_sig_ht = 0.001
     wave_frac_timescale = 3600.0
+    weld_soft_gate    = .false.
     critical_strain    = 4.99e-5
     critical_probability = 0.37
     mean_ln_slope      = 0.5
@@ -291,7 +292,7 @@
     oceanmixed_ice  = .true.
     wave_height_type = 'none'
     wave_spec_type  = 'none'
-    wave_frac_lognormal = 'ht15'
+    wave_frac_lognormal = 'ht15_split'
     wave_spec_file  = 'unknown_wave_spec_file'
     nfreq           = 25
     restart_coszen  = .false.

@@ -755,6 +755,7 @@
                       wave_spectrum = &
                                   wave_spectrum(i,j,:,iblk), &
                       wavefreq    = wavefreq   (:),          &
+                      dwavefreq   = dwavefreq  (:),          &
                       d_afsd_latg = d_afsd_latg(i,j,:,iblk), &
                       d_afsd_newi = d_afsd_newi(i,j,:,iblk), &
                       d_afsd_latm = d_afsd_latm(i,j,:,iblk), &

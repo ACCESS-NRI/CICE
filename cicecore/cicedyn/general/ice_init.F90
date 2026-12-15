@@ -170,7 +170,7 @@
         weld_method, snwredist, snw_aging_table, &
         congel_freeze, capping_method, snw_ssp_table
 
-      logical (kind=log_kind) :: calc_Tsfc, formdrag, highfreq, calc_strair, wave_spec, wave_dep_welding, &
+      logical (kind=log_kind) :: calc_Tsfc, formdrag, highfreq, calc_strair, wave_spec, wave_dep_welding, weld_soft_gate, &
         sw_redist, calc_dragio, use_smliq_pnd, snwgrain, semi_implicit_Tsfc, vapor_flux_correction
 
       logical (kind=log_kind) :: tr_iage, tr_FY, tr_lvl, tr_pond
@@ -247,7 +247,7 @@
         floediam,       c_weld,         weld_conc_exponent,               &
         wavefrac_min_sig_ht,                                              &
         critical_strain, critical_probability, mean_ln_slope, var_ln_const, wave_frac_timescale, &
-        hfrazilmin,     weld_method,    wave_dep_welding, Tliquidus_max,  &
+        hfrazilmin,     weld_method,    wave_dep_welding, weld_soft_gate, Tliquidus_max,  &
         hi_min,                                                               &
         itd_area_min,   itd_mass_min,    tscale_pnd_drain
 
@@ -573,7 +573,7 @@
       oceanmixed_ice  = .false.   ! if true, use internal ocean mixed layer
       wave_height_type= 'internal'! type of wave height forcing
       wave_spec_type  = 'none'    ! type of wave spectrum forcing
-      wave_frac_lognormal = 'ht15' ! lognormal daughters: 'ht15', 'ht15_split' or 'wisib'
+      wave_frac_lognormal = 'ht15_split' ! lognormal daughters: 'ht15_split', 'tr25_split', 'wisib' or 'ht15'
       floediam_export = -c1       ! <= 0: export the prognostic FSD-derived floe
                                   ! diameter to the wave model (default). > 0: hold
                                   ! the exported diameter fixed at this value (m)
@@ -661,6 +661,7 @@
       var_ln_const         = 14.020389_dbl_kind ! fitted lognormal variance (m^2)
       weld_method       = 'multiplicative'
       wave_dep_welding  = .false.
+      weld_soft_gate    = .false. ! if true, scale welding by the unbroken fraction
       hfrazilmin        =    0.05_dbl_kind ! effective floe diameter (m)
 
       ! shortwave redistribution in the thermodynamics
@@ -1152,6 +1153,7 @@
       call broadcast_scalar(var_ln_const,         master_task)
       call broadcast_scalar(weld_method,          master_task)
       call broadcast_scalar(wave_dep_welding,     master_task)
+      call broadcast_scalar(weld_soft_gate,       master_task)
       call broadcast_scalar(dpscale,              master_task)
       call broadcast_scalar(frzpnd,               master_task)
       call broadcast_scalar(rfracmin,             master_task)
@@ -1991,10 +1993,17 @@
          file=__FILE__, line=__LINE__)
 
       if (trim(wave_frac_lognormal) /= 'ht15' .and. trim(wave_frac_lognormal) /= 'ht15_split' .and. &
-          trim(wave_frac_lognormal) /= 'wisib') then
+          trim(wave_frac_lognormal) /= 'tr25_split' .and. trim(wave_frac_lognormal) /= 'wisib') then
          if (my_task == master_task) write (nu_diag,*) &
-            'ERROR: wave_frac_lognormal must be ht15, ht15_split or wisib: ', trim(wave_frac_lognormal)
+            'ERROR: wave_frac_lognormal must be ht15_split, tr25_split, wisib or ht15: ', trim(wave_frac_lognormal)
          abort_list = trim(abort_list)//":68"
+      endif
+      ! tr25_split defines its forcing with TR25's own onset, P_c = 0.04
+      if (my_task == master_task .and. trim(wave_frac_lognormal) == 'tr25_split' .and. &
+          (trim(wave_spec_type) == 'lognormal' .or. trim(wave_spec_type) == 'icdr') .and. &
+          abs(critical_probability - 0.04_dbl_kind) > 0.01_dbl_kind) then
+         write (nu_diag,*) 'WARNING: wave_frac_lognormal = tr25_split was fitted with critical_probability = 0.04'
+         write (nu_diag,*) 'WARNING: critical_probability is ', critical_probability
       endif
 
       wave_spec = .false.
@@ -2550,6 +2559,7 @@
          write(nu_diag,1003) ' var_ln_const     = ', var_ln_const, ' : lognormal variance'
          write(nu_diag,1030) ' weld_method      = ', trim(weld_method), ' : floe welding method'
          write(nu_diag,1010) ' wave_dep_welding = ', wave_dep_welding, ' : use wave-limited welding'
+         write(nu_diag,1010) ' weld_soft_gate   = ', weld_soft_gate, ' : scale welding by the unbroken fraction'
          if (tr_fsd) then
             if (wave_spec) then
                tmpstr2 = ' : use wave spectrum for floe size distribution'
@@ -2963,7 +2973,7 @@
          wavefrac_min_sig_ht_in=wavefrac_min_sig_ht, &
          critical_strain_in=critical_strain, critical_probability_in=critical_probability, &
          mean_ln_slope_in=mean_ln_slope, var_ln_const_in=var_ln_const, weld_method_in=weld_method, &
-         wave_dep_welding_in=wave_dep_welding, hfrazilmin_in=hfrazilmin, Tliquidus_max_in=Tliquidus_max, &
+         wave_dep_welding_in=wave_dep_welding, weld_soft_gate_in=weld_soft_gate, hfrazilmin_in=hfrazilmin, Tliquidus_max_in=Tliquidus_max, &
          aspect_rapid_mode_in=aspect_rapid_mode, dSdt_slow_mode_in=dSdt_slow_mode, &
          phi_c_slow_mode_in=phi_c_slow_mode, phi_i_mushy_in=phi_i_mushy, conserv_check_in=conserv_check, &
          wave_spec_type_in = wave_spec_type, wave_spec_in=wave_spec, nfreq_in=nfreq, &
