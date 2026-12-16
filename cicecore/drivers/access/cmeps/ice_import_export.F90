@@ -596,7 +596,7 @@ contains
 
     !$OMP PARALLEL DO PRIVATE(iblk,i,j,n,workx,worky)
     do iblk = 1, nblocks
-       ! wind stress is per unit ice area, strax and stray are per unit cell area
+       ! weight wind stress by ice concentration, as strax and stray are grid cell averages
        do j = 1,ny_block
           do i = 1,nx_block
              aflds(i,j,3,iblk) = aflds(i,j,3,iblk) * aice(i,j,iblk)
