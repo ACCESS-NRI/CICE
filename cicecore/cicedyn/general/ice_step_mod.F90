@@ -641,7 +641,7 @@
       use ice_arrays_column, only: hin_max, ocean_bio, wave_sig_ht, &
           wave_spectrum, wavefreq, dwavefreq, &
           first_ice, bgrid, cgrid, igrid, &
-          d_afsd_latg, d_afsd_newi, d_afsd_latm, d_afsd_weld
+          d_afsd_latg, d_afsd_newi, d_afsd_latm, d_afsd_weld, weld_broken_frac
       use ice_calendar, only: yday
       use ice_domain_size, only: ncat, nilyr, nslyr, nblyr, nfsd
       use ice_flux, only: fresh, frain, fpond, frzmlt, frazil, frz_onset, &
@@ -760,7 +760,8 @@
                       d_afsd_newi = d_afsd_newi(i,j,:,iblk), &
                       d_afsd_latm = d_afsd_latm(i,j,:,iblk), &
                       d_afsd_weld = d_afsd_weld(i,j,:,iblk), &
-                      dpnd_melt   = dpnd_melt  (i,j,  iblk))
+                      dpnd_melt   = dpnd_melt  (i,j,  iblk), &
+                      weld_broken_frac = weld_broken_frac(i,j,iblk))
          endif ! tmask
 
       enddo                     ! i

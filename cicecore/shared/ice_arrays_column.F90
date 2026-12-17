@@ -244,7 +244,8 @@
          floe_binwidth     ! fsd size bin width in m (radius)
 
       real (kind=dbl_kind), dimension (:,:,:), allocatable, public :: &
-         wave_sig_ht       ! significant height of waves (m)
+         wave_sig_ht, &    ! significant height of waves (m)
+         weld_broken_frac  ! wave-broken fraction used by weld_soft_gate (1)
 
       real (kind=dbl_kind), dimension (:), allocatable, public :: &
          wavefreq,      &  ! wave frequencies
@@ -461,6 +462,7 @@
          wavefreq       (nfreq)     , & ! wave frequency
          dwavefreq      (nfreq)     , & ! wave frequency bin widths
          wave_sig_ht    (nx_block,ny_block,          max_blocks), & !
+      weld_broken_frac(nx_block,ny_block,         max_blocks), & !
          wave_spectrum  (nx_block,ny_block,nfreq,    max_blocks), & !
          d_afsd_newi    (nx_block,ny_block,nfsd,     max_blocks), & !
          d_afsd_latg    (nx_block,ny_block,nfsd,     max_blocks), & !
@@ -477,6 +479,7 @@
       wavefreq       = c0
       dwavefreq      = c0
       wave_sig_ht    = c0
+      weld_broken_frac = c0
       wave_spectrum  = c0
       d_afsd_newi    = c0
       d_afsd_latg    = c0

@@ -33,7 +33,7 @@
            f_dafsd_weld = 'm', f_wave_sig_ht = 'm', &
            f_aice_ww    = 'x', f_diam_ww     = 'x', &
            f_hice_ww    = 'x', f_fsdrad      = 'x', &
-           f_fsdperim   = 'x'
+           f_fsdperim   = 'x', f_weld_broken_frac = 'm'
 
       !---------------------------------------------------------------
       ! namelist variables
@@ -46,7 +46,7 @@
            f_dafsd_weld, f_wave_sig_ht, &
            f_aice_ww   , f_diam_ww    , &
            f_hice_ww   , f_fsdrad     , &
-           f_fsdperim
+           f_fsdperim  , f_weld_broken_frac
 
       !---------------------------------------------------------------
       ! field indices
@@ -59,7 +59,7 @@
            n_dafsd_weld, n_wave_sig_ht, &
            n_aice_ww   , n_diam_ww    , &
            n_hice_ww   , n_fsdrad     , &
-           n_fsdperim
+           n_fsdperim  , n_weld_broken_frac
 
 !=======================================================================
 
@@ -149,6 +149,7 @@
       call broadcast_scalar (f_hice_ww, master_task)
       call broadcast_scalar (f_fsdrad, master_task)
       call broadcast_scalar (f_fsdperim, master_task)
+      call broadcast_scalar (f_weld_broken_frac, master_task)
 
       ! 2D variables
 
@@ -159,6 +160,11 @@
              "significant height of wind and swell waves",  &
              "from attenuated spectrum in ice", c1, c0,     &
              ns, f_wave_sig_ht)
+      if (f_weld_broken_frac(1:1) /= 'x') &
+         call define_hist_field(n_weld_broken_frac,"weld_broken_frac","1",tstr2D, tcstr, &
+             "wave-broken fraction used by the welding soft gate",  &
+             "welding is scaled by 1 minus this; 0 if gate off", c1, c0, &
+             ns, f_weld_broken_frac)
       if (f_aice_ww(1:1) /= 'x') &
          call define_hist_field(n_aice_ww,"aice_ww","1",tstr2D, tcstr, &
              "Concentration of floes > Dmin",               &
@@ -198,6 +204,7 @@
          f_wave_sig_ht = 'x'
          f_fsdrad      = 'x'
          f_fsdperim    = 'x'
+         f_weld_broken_frac = 'x'
          if (.not. wave_spec) then
             f_aice_ww  = 'x'
             f_diam_ww  = 'x'
@@ -313,7 +320,7 @@
       use ice_history_shared, only: a2D, a3Df, a4Df, nfsd_hist, &
          ncat_hist, accum_hist_field, n3Dacum, n4Dscum
       use ice_state, only: trcrn, aicen, vicen, aice
-      use ice_arrays_column, only: wave_sig_ht, floe_rad_c, floe_binwidth, &
+      use ice_arrays_column, only: wave_sig_ht, weld_broken_frac, floe_rad_c, floe_binwidth, &
          d_afsd_newi, d_afsd_latg, d_afsd_latm, d_afsd_wave, d_afsd_weld
 
       real (kind=dbl_kind), intent(in) :: &
@@ -353,6 +360,9 @@
       ! 2D fields
       if (allocated(a2D)) then
 
+      if (f_weld_broken_frac(1:1)/= 'x') &
+         call accum_hist_field(n_weld_broken_frac, iblk, &
+                               weld_broken_frac(:,:,iblk), a2D)
       if (f_wave_sig_ht(1:1)/= 'x') &
          call accum_hist_field(n_wave_sig_ht,   iblk, &
                                wave_sig_ht(:,:,iblk), a2D)
